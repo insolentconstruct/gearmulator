@@ -1997,6 +1997,7 @@ namespace
 
         auto frameFence = std::make_shared<OfflineFrameFence>();
         const bool fenced = dsp2raw && std::getenv("AVTI_OFFLINE_FRAME_FENCE");
+        std::cout << "offline_frame_fence=" << fenced << std::endl;
         if (fenced)
             dsp2raw->getAudio().setCallback([frameFence](dsp56k::Audio*) { frameFence->secondary(); });
 		auto& esai = dsp1->getAudio();

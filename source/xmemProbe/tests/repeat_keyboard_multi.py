@@ -49,7 +49,20 @@ def main():
         with prefix.with_suffix(".log").open("wb") as log:
             subprocess.run(command, cwd=firmware, env=env, stdout=log, stderr=subprocess.STDOUT,
                            timeout=900, check=True)
+        log_text = prefix.with_suffix(".log").read_text(errors="replace")
+        if "sample backstop fired" in log_text:
+            raise RuntimeError("runner stopped before the schedule completed")
+        if not args.unfenced and "offline_frame_fence=1" not in log_text:
+            raise RuntimeError("runner did not activate the requested frame fence")
+        meta = dict(line.split("=", 1) for line in Path(str(prefix) + ".dsp1.data.meta").read_text().splitlines() if "=" in line)
+        for key, value in (("dropped", "0"), ("setup_verified", "1"), ("target_delivered", "1"),
+                           ("kbd_pairs_sent", "2"), ("kbd_pairs_pending", "0")):
+            if meta.get(key) != value:
+                raise RuntimeError(f"incomplete arm: {key}={meta.get(key)}")
+        if "end_cb" not in meta:
+            raise RuntimeError("schedule did not reach Track-A END")
         queue = hashlib.sha256()
+        queue_values = []
         decoder = None
         count = 0
         record = struct.Struct("<7I")
@@ -57,12 +70,25 @@ def main():
             for block in iter(lambda: stream.read(record.size * 65536), b""):
                 for lo, hi, pc, area, address, value, flags in record.iter_unpack(block):
                     if pc == 0x51a12 and area == 1 and address == (0x480cf if args.single else 0x480d5) and flags & 1 and decoder is None:
+                        if value != (64 << 16 if args.single else 0):
+                            raise RuntimeError("target decoder stored the wrong value")
                         decoder = hi << 32 | lo
                     if pc == 0x523be and flags & 1:
                         queue.update(struct.pack("<I", value))
+                        queue_values.append(value)
                         count += 1
         if decoder is None or count < 8:
             raise RuntimeError("arm did not deliver the target and keyboard queue groups")
+        if count % 4:
+            raise RuntimeError("partial host queue group")
+        notes = []
+        for index in range(0, count, 4):
+            group = queue_values[index:index + 4]
+            kind = (group[0] >> 16) & 15
+            if kind in (8, 9):
+                notes.append((kind, group[1] >> 16, group[2] >> 16, group[3] >> 16))
+        if notes != [(9, 144, 60, 91), (8, 128, 60, 127)]:
+            raise RuntimeError("missing, reordered or incorrect keyboard note groups")
         rows.append(dict(command=command, decoder_sequence=decoder, queue_words=count,
                          queue_sha256=queue.hexdigest(), wav_sha256=digest(prefix.with_suffix(".wav"))))
     result = dict(runner_sha256=digest(runner), fenced=not args.unfenced, runs=rows)
