@@ -1903,6 +1903,12 @@ namespace
 			std::cout << "pc_coverage: no usable presets." << std::endl;
 			return 1;
 		}
+        try {
+            validateRealtimeWindow(_realtime, uint64_t(_firstSlot) + uint64_t(_slotCallbacks) * presets.size());
+        } catch(const std::exception& e) {
+            std::cerr << e.what() << std::endl;
+            return 2;
+        }
 		std::cout << "pc_coverage: " << presets.size() << " presets x " << _slotCallbacks
 			<< " audio callbacks each" << std::endl;
 

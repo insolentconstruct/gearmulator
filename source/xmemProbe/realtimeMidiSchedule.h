@@ -60,3 +60,10 @@ inline void sortRealtimeMidi(std::vector<RealtimeMidiEvent>& events)
         return a.callback < b.callback;
     });
 }
+
+inline void validateRealtimeWindow(const std::vector<RealtimeMidiEvent>& events, uint64_t end)
+{
+    for(const auto& event : events)
+        if(event.callback < 2 || event.callback >= end)
+            throw std::invalid_argument("realtime callback must follow initialization and precede preset schedule completion");
+}
