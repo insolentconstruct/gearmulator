@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Start/F8/Stop delivery to DSP1's host receive register on a patched r3nn probe."""
+"""Check Start/F8/Stop delivery to DSP1's input queue on a patched r3nn probe."""
 import argparse
 import json
 import os
@@ -34,7 +34,9 @@ record = struct.Struct("<7I")
 with Path(str(prefix) + ".dsp1.data").open("rb") as stream:
     for block in iter(lambda: stream.read(record.size * 65536), b""):
         for lo, hi, pc, area, address, value, flags in record.iter_unpack(block):
-            if area == 1 and address == 0xffffc6 and not flags & 1 and value in ((0xfa << 16) | 65535, (0xf8 << 16) | 65535, (0xfc << 16) | 65535):
+            # Peripheral reads are outside the data tracer. Observe the input
+            # queue writer instead; these values encode public MIDI statuses.
+            if area == 1 and pc == 0x52386 and flags & 1 and value in ((0xfa << 16) | 65535, (0xf8 << 16) | 65535, (0xfc << 16) | 65535):
                 received.append(value >> 16)
 if received != [250] + [248] * 12 + [252]:
     raise RuntimeError(f"incorrect DSP receive sequence: {received}")
