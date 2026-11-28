@@ -10,6 +10,7 @@
 // memory dump instead of/after audio rendering.
 
 #include <algorithm>
+#include "offlineFrameFence.h"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -1994,9 +1995,20 @@ namespace
 		std::atomic<bool> scenarioDone{false};
 		uint32_t lastReportedCb = 0;
 
+        auto frameFence = std::make_shared<OfflineFrameFence>();
+        const bool fenced = dsp2raw && std::getenv("AVTI_OFFLINE_FRAME_FENCE");
+        if (fenced)
+            dsp2raw->getAudio().setCallback([frameFence](dsp56k::Audio*) { frameFence->secondary(); });
 		auto& esai = dsp1->getAudio();
 		esai.setCallback([&](dsp56k::Audio*)
 		{
+            const auto frame = uint64_t(callbackCount) + 1;
+            if (fenced) frameFence->primary(frame);
+            struct ReleaseFrame {
+                std::shared_ptr<OfflineFrameFence> fence;
+                uint64_t frame;
+                ~ReleaseFrame() { if (fence) fence->release(frame); }
+            } releaseFrame{fenced ? frameFence : nullptr, frame};
 			const auto availableSize = esai.getAudioOutputs().size();
 			const auto sizeReached = availableSize >= notifyThreshold;
 			--notifyTimeout;
@@ -2182,6 +2194,9 @@ namespace
 			sem.wait();
 			proc.processBlock(blockSize);
 		}
+		frameFence->stop();
+		dsp1->stopDSPThread();
+		if (dsp2raw) dsp2raw->stopDSPThread();
 		watchdogRun = false;
 		if (watchdog.joinable())
 			watchdog.join();
