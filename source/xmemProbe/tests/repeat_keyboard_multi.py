@@ -79,10 +79,10 @@ def main():
                         count += 1
         if decoder is None or count < 8:
             raise RuntimeError("arm did not deliver the target and keyboard queue groups")
-        if count % 4:
+        if count % 4 and not args.single:
             raise RuntimeError("partial host queue group")
         notes = []
-        for index in range(0, count, 4):
+        for index in range(0, count - 3, 4):
             group = queue_values[index:index + 4]
             kind = (group[0] >> 16) & 15
             if kind in (8, 9):
