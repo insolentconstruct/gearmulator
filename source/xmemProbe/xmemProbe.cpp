@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include "offlineFrameFence.h"
+#include "realtimeMidiSchedule.h"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -1861,7 +1862,8 @@ namespace
 		// flag cannot be used to produce the false-negative reading it exists to avoid: under the
 		// JIT no sector is ever allocated (Memory::getOpcode bypasses the cache) and dmaWritesStale
 		// would read 0 by construction. The throw is caught below and reported as a refusal.
-		dsp56k::TWord _icacheBase = 0)
+		dsp56k::TWord _icacheBase = 0,
+        const std::vector<RealtimeMidiEvent>& _realtime = {})
 	{
 		auto rom = ROMLoader::findROM(DeviceModel::TI2);
 		if (!rom.isValid())
@@ -1987,6 +1989,7 @@ namespace
 
 		dsp56k::SpscSemaphore sem(1);
 		uint32_t callbackCount = 0;
+        size_t realtimeNext = 0;
 		int32_t notifyTimeout = 0;
 		constexpr uint32_t blockSize = 64;
 		const uint32_t notifyThreshold = blockSize > 4 ? blockSize - 4 : 0;
@@ -1997,6 +2000,7 @@ namespace
 
         auto frameFence = std::make_shared<OfflineFrameFence>();
         const bool fenced = dsp2raw && std::getenv("AVTI_OFFLINE_FRAME_FENCE");
+        std::cout << "offline_frame_fence=" << fenced << std::endl;
         if (fenced)
             dsp2raw->getAudio().setCallback([frameFence](dsp56k::Audio*) { frameFence->secondary(); });
 		auto& esai = dsp1->getAudio();
@@ -2025,6 +2029,13 @@ namespace
 			uc.readMidiOut(midiEvents);
 			const auto cb = callbackCount >> 2;
 			uc.process();
+            while (realtimeNext < _realtime.size() && _realtime[realtimeNext].callback == cb) {
+                const auto& event = _realtime[realtimeNext++];
+                uc.sendMIDI(SMidiEvent(MidiEventSource::Host, event.status, 0, 0));
+                uc.sendPendingMidiEvents(std::numeric_limits<uint32_t>::max());
+                std::cout << "realtime_sent_cb=" << cb << "," << unsigned(event.status) << std::endl;
+            }
+
 
 			if (cb == 1)
 			{
@@ -6023,6 +6034,7 @@ int main(int _argc, const char* _argv[])
 	if (modeArg == "pc_coverage")
 	{
 		std::string outPrefix = "pc_coverage";
+        std::vector<RealtimeMidiEvent> realtime;
 		std::vector<std::pair<int, int>> presets;
 		uint32_t slot = 800;
 		uint32_t maxSamples = 0;
@@ -6036,7 +6048,21 @@ int main(int _argc, const char* _argv[])
 		for (int i = 2; i < _argc; ++i)
 		{
 			const std::string arg = _argv[i];
-			if (arg == "--out" && i + 1 < _argc)
+            if (arg == "--realtime" || arg == "--midi-clock") {
+                if (i + 1 >= _argc) {
+                    std::cerr << "missing " << arg << " value" << std::endl;
+                    return 1;
+                }
+                try {
+                    const std::string spec = _argv[++i];
+                    if (arg == "--realtime") addRealtimeMidi(realtime, spec);
+                    else addMidiClock(realtime, spec);
+                } catch (const std::exception& error) {
+                    std::cerr << "invalid " << arg << ": " << error.what() << std::endl;
+                    return 1;
+                }
+            }
+            else if (arg == "--out" && i + 1 < _argc)
 				outPrefix = _argv[++i];
 			else if (arg == "--slot" && i + 1 < _argc)
 				slot = static_cast<uint32_t>(std::stoul(_argv[++i]));
@@ -6142,8 +6168,9 @@ int main(int _argc, const char* _argv[])
 		}
 		if (presets.empty())
 			presets = { {11, 124} }; // "VocoPad XM", this project's standard known-good trigger
+        sortRealtimeMidi(realtime);
 		return runPcCoverage(outPrefix, presets, slot, sweepControls, maxSamples, firstSlot, watchdogSecs,
-			liveParams, jitControl, pdumpRanges, icacheBase);
+			liveParams, jitControl, pdumpRanges, icacheBase, realtime);
 	}
 
 	// Enumeration-only mode: list every factory preset with Vocoder Mode != 0, plus a couple of
