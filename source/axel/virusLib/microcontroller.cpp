@@ -1010,7 +1010,7 @@ bool Microcontroller::sendSysex(const synthLib::SysexBuffer& _data, std::vector<
 					}
 				}
 
-				if(m_rom.isTIFamily() && page != globalSettingsPage())
+				if(m_rom.isTIFamily() && page != globalSettingsPage() && !m_hostCommandParameterChanges)
 					return sendParameterChange(page, part, param, value);
 
 				return send(page, part, param, value);

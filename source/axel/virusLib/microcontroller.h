@@ -30,6 +30,9 @@ public:
 
 	bool sendMIDI(const synthLib::SMidiEvent& _ev, FrontpanelState* _fpState = nullptr);
 	bool sendSysex(const synthLib::SysexBuffer& _data, std::vector<synthLib::SMidiEvent>& _responses, synthLib::MidiEventSource _source);
+	// Retained recorder schedules used host-command parameter ingress. Opt in before processing;
+	// normal devices keep TI parameter changes in the MIDI queue, ordered with their notes.
+	void setHostCommandParameterChanges(bool _enabled) { m_hostCommandParameterChanges = _enabled; }
 
 	bool writeSingle(BankNumber _bank, uint8_t _program, const TPreset& _data);
 	bool writeMulti(BankNumber _bank, uint8_t _program, const TPreset& _data);
@@ -82,6 +85,7 @@ public:
 	void getArpeggiatorSingles(std::array<const TPreset*, 16>& _singles) const;
 
 private:
+	bool m_hostCommandParameterChanges = false;
 	static bool isMultiPartParameter(uint8_t _param);
 	uint8_t firmwareArpMode(Page _page, uint8_t _param, uint8_t _value) const;
 	bool send(Page page, uint8_t part, uint8_t param, uint8_t value);
